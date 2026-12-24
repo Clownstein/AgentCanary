@@ -1,0 +1,121 @@
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: agentcanary
+      POSTGRES_USER: agentcanary
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-agentcanary-local-dev-password}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    networks:
+      - internal
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U agentcanary -d agentcanary"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    mem_limit: 512m
+    cpus: 0.5
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis-data:/data
+    networks:
+      - internal
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    mem_limit: 128m
+    cpus: 0.25
+
+  backend:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    environment:
+      ENVIRONMENT: production
+      PUBLIC_BASE_URL: http://localhost:8080
+      SECURITY_TXT_CONTACT: ${SECURITY_TXT_CONTACT:-}
+      DATABASE_URL: postgresql+psycopg://agentcanary:${POSTGRES_PASSWORD:-agentcanary-local-dev-password}@postgres:5432/agentcanary
+      REDIS_URL: redis://redis:6379/0
+      NETWORK_HASH_SECRET: ${NETWORK_HASH_SECRET:-local-compose-development-secret}
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-admin@example.com}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-change-this-password}
+      TRUST_PROXY_HEADERS: "true"
+      COOKIE_SECURE: "false"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - internal
+    mem_limit: 768m
+    cpus: 1.0
+
+  frontend:
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
+      args:
+        BACKEND_INTERNAL_URL: http://backend:8000
+    environment:
+      BACKEND_INTERNAL_URL: http://backend:8000
+    depends_on:
+      - backend
+    networks:
+      - internal
+    mem_limit: 768m
+    cpus: 1.0
+
+  nginx:
+    image: nginx:1.27-alpine
+    ports:
+      - "8080:80"
+      - "127.0.0.1:8081:8081"
+    volumes:
+      - ./infrastructure/nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      - backend
+      - frontend
+    networks:
+      - edge
+      - internal
+    mem_limit: 128m
+    cpus: 0.25
+
+  prometheus:
+    image: prom/prometheus:v2.55.1
+    profiles: ["monitoring"]
+    volumes:
+      - ./infrastructure/monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./infrastructure/monitoring/alerts.yml:/etc/prometheus/alerts.yml:ro
+    networks:
+      - internal
+    mem_limit: 256m
+    cpus: 0.25
+
+  grafana:
+    image: grafana/grafana:11.4.0
+    profiles: ["monitoring"]
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-change-this-password}
+    volumes:
+      - ./infrastructure/monitoring/grafana-dashboard.json:/var/lib/grafana/dashboards/agentcanary.json:ro
+    networks:
+      - internal
+    mem_limit: 384m
+    cpus: 0.5
+
+networks:
+  edge:
+  internal:
+    internal: true
+
+volumes:
+  postgres-data:
+  redis-data:

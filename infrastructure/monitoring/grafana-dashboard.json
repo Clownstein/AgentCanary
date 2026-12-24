@@ -1,0 +1,37 @@
+{
+  "title": "AgentCanary Operations",
+  "timezone": "utc",
+  "schemaVersion": 39,
+  "version": 2,
+  "refresh": "30s",
+  "panels": [
+    {
+      "id": 1,
+      "type": "timeseries",
+      "title": "HTTP request rate",
+      "gridPos": {"h": 8, "w": 12, "x": 0, "y": 0},
+      "targets": [{"expr": "sum by (status) (rate(agentcanary_http_requests_total[5m]))", "legendFormat": "status {{status}}"}]
+    },
+    {
+      "id": 2,
+      "type": "timeseries",
+      "title": "HTTP server errors",
+      "gridPos": {"h": 8, "w": 12, "x": 12, "y": 0},
+      "targets": [{"expr": "sum(rate(agentcanary_http_errors_total[5m]))", "legendFormat": "5xx responses"}]
+    },
+    {
+      "id": 3,
+      "type": "timeseries",
+      "title": "Research events by type",
+      "gridPos": {"h": 8, "w": 12, "x": 0, "y": 8},
+      "targets": [{"expr": "sum by (event_type) (rate(agentcanary_research_events_total[15m]))", "legendFormat": "{{event_type}}"}]
+    },
+    {
+      "id": 4,
+      "type": "stat",
+      "title": "Behavioral alerts generated",
+      "gridPos": {"h": 8, "w": 12, "x": 12, "y": 8},
+      "targets": [{"expr": "sum(agentcanary_alerts_total)", "legendFormat": "alerts"}]
+    }
+  ]
+}

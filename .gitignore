@@ -1,0 +1,48 @@
+# Secrets and environment
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+htmlcov/
+.coverage
+
+# Node
+node_modules/
+.next/
+out/
+coverage/
+playwright-report/
+test-results/
+
+# Databases and local state
+*.db
+*.sqlite
+*.sqlite3
+postgres-data/
+redis-data/
+
+# OS/editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Local controlled-agent tests and evaluation artifacts
+research/test-agents/
+research/analysis/latest-metrics.json
+
+# Local database backups and snapshots
+*.db.*
+backend/*.db.pre-upgrade-backup
+backend/*.db.merged-run-backup
+
+# Internal research notes (threat-intelligence surveys, working notes)
+research/offensive-frameworks-*.md

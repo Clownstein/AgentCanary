@@ -1,0 +1,130 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Install backend dependencies
+        run: pip install -r backend/requirements-dev.txt
+      - name: Backend lint
+        run: ruff check backend/app backend/tests research --config backend/pyproject.toml
+      - name: Backend formatting check
+        run: ruff format --check backend/app backend/tests research --config backend/pyproject.toml
+      - name: Compile backend
+        run: python -m compileall backend/app
+      - name: Backend tests
+        run: cd backend && python -m pytest -q
+      - name: Validate migrations compile
+        run: python -m py_compile backend/migrations/versions/*.py
+      - name: Validate research utilities compile
+        run: python -m py_compile research/experiment-definitions/sync_experiments.py research/analysis/calculate_metrics.py
+
+  frontend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install frontend dependencies
+        run: cd frontend && npm ci
+      - name: Frontend lint
+        run: cd frontend && npm run lint
+      - name: Frontend build
+        run: cd frontend && npm run build
+
+  end-to-end:
+    runs-on: ubuntu-latest
+    needs: [backend, frontend]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install backend dependencies
+        run: pip install -r backend/requirements.txt
+      - name: Install frontend dependencies
+        run: cd frontend && npm ci
+      - name: Install Playwright Chromium
+        run: cd frontend && npx playwright install --with-deps chromium
+      - name: Controlled behavioral population tests
+        run: |
+          if [ ! -f research/test-agents/agent_harness.py ]; then
+            echo "local-only controlled test agents are not included in this checkout; skipping"
+            exit 0
+          fi
+          cd backend && python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 &
+          for i in $(seq 1 30); do curl -fsS http://127.0.0.1:8000/api/v1/health && break || sleep 1; done
+          python research/test-agents/agent_harness.py all --base-url http://127.0.0.1:8000 --delay 0 --output research/test-agents/latest-results.json
+          python research/analysis/calculate_metrics.py --database-url sqlite:///backend/agentcanary.db --ground-truth research/test-agents/latest-results.json --require-controlled-detection --output research/analysis/latest-metrics.json
+      - name: Playwright end-to-end tests
+        run: cd frontend && npm test
+
+  dependency-scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Python dependency audit
+        run: pip install pip-audit && pip-audit -r backend/requirements.txt --strict
+      - name: Node dependency audit
+        run: cd frontend && npm ci && npm audit --audit-level=high
+
+  docker-validation:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate reverse-proxy routing
+        run: python infrastructure/nginx/validate_config.py
+      - name: Validate PostgreSQL TLS entrypoint syntax
+        run: sh -n infrastructure/postgres/docker-entrypoint-ssl.sh
+      - name: Validate local Compose configuration
+        run: docker compose config --quiet
+      - name: Validate local network isolation
+        run: python infrastructure/deployment/verify_isolation.py --compose-file docker-compose.yml
+      - name: Validate hardened Compose configuration
+        env:
+          POSTGRES_PASSWORD: ci-validation-only
+          NETWORK_HASH_SECRET: ci-validation-only
+          ADMIN_EMAIL: admin@example.com
+          ADMIN_PASSWORD: ci-validation-only
+          GRAFANA_ADMIN_PASSWORD: ci-validation-only
+          PUBLIC_BASE_URL: https://research.example.com
+        run: docker compose -f infrastructure/deployment/docker-compose.hardened.yml config --quiet
+      - name: Validate hardened network isolation
+        env:
+          POSTGRES_PASSWORD: ci-validation-only
+          NETWORK_HASH_SECRET: ci-validation-only
+          ADMIN_EMAIL: admin@example.com
+          ADMIN_PASSWORD: ci-validation-only
+          GRAFANA_ADMIN_PASSWORD: ci-validation-only
+          PUBLIC_BASE_URL: https://research.example.com
+        run: python infrastructure/deployment/verify_isolation.py --compose-file infrastructure/deployment/docker-compose.hardened.yml
+      - name: Build Docker images
+        run: docker compose build backend frontend
+      - name: Build hardened PostgreSQL image
+        env:
+          POSTGRES_PASSWORD: ci-validation-only
+          NETWORK_HASH_SECRET: ci-validation-only
+          ADMIN_EMAIL: admin@example.com
+          ADMIN_PASSWORD: ci-validation-only
+          GRAFANA_ADMIN_PASSWORD: ci-validation-only
+          PUBLIC_BASE_URL: https://research.example.com
+        run: docker compose -f infrastructure/deployment/docker-compose.hardened.yml build postgres

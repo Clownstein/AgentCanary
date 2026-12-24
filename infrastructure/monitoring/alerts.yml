@@ -1,0 +1,42 @@
+groups:
+  - name: agentcanary-operations
+    rules:
+      - alert: AgentCanaryBackendDown
+        expr: up{job="agentcanary-backend"} == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: AgentCanary backend is unavailable
+
+      - alert: AgentCanaryHighServerErrorRate
+        expr: sum(rate(agentcanary_http_errors_total[5m])) > 0.1
+        for: 5m
+        labels:
+          severity: high
+        annotations:
+          summary: AgentCanary is returning an elevated rate of server errors
+
+      - alert: AgentCanaryAbnormalTraffic
+        expr: sum(rate(agentcanary_http_requests_total[5m])) > 20
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: AgentCanary request rate exceeds the configured operational baseline
+
+      - alert: AgentCanaryDatabaseErrors
+        expr: increase(agentcanary_database_errors_total[5m]) > 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: AgentCanary database health checks are failing
+
+      - alert: AgentCanaryBehavioralAlertSpike
+        expr: increase(agentcanary_alerts_total[15m]) > 10
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: AgentCanary behavioral-alert generation is abnormal
